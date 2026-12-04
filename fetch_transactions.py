@@ -4,17 +4,11 @@ from pathlib import Path
 import json
 from datetime import date, timedelta
 import argparse
+from dotenv import load_dotenv
 
 
 API = "https://api.pluggy.ai"
 BASE_DIR = Path(__file__).resolve().parent
-
-
-def load_dotenv() -> None:
-    env_path = BASE_DIR / ".env"
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        key, _, value = line.partition("=")
-        os.environ.setdefault(key, value)
 
 
 def fetch_account_ids(session: requests.Session, item_id: str) -> list:
@@ -58,7 +52,7 @@ def merge_json(old_json: dict, new_json: dict) -> dict:
 
         if isinstance(old_value, dict) and isinstance(new_value, dict):
             merged_json[key] = merge_json(old_value, new_value)
-        elif key == "transactions":
+        elif key == "transactions" and isinstance(old_value, list) and isinstance(new_value, list):
             merged_json[key] = merge_transactions(old_value, new_value)
         else:
             merged_json[key] = new_value
@@ -71,7 +65,7 @@ def main() -> None:
     parser.add_argument("--days", type=int, default=90, help="how many days back to fetch (default = 90)")
     args = parser.parse_args()
 
-    load_dotenv()
+    load_dotenv(BASE_DIR / ".env")
     client_id = os.environ.get("PLUGGY_CLIENT_ID")
     client_secret = os.environ.get("PLUGGY_CLIENT_SECRET")
     item_id = os.environ.get("PLUGGY_ITEM_ID")
@@ -80,25 +74,25 @@ def main() -> None:
     session = requests.Session()
     session.headers.update({"X-API-KEY": api_key, "Content-Type": "application/json"})
     
+    new_json = {}
     for account_id in fetch_account_ids(session, item_id):
-        account_path = BASE_DIR / f"{account_id}.json"
-        temp_path = BASE_DIR / f"{account_id}.json.temp"
+        new_json[account_id] = fetch_account_data(session, account_id)
+        new_json[account_id]["transactions"] = fetch_account_transactions(session, account_id, args.days)
+    
+    data_path = BASE_DIR / "data.json"
+    try:
+        with open(data_path, "r", encoding="utf-8") as old_file:
+            old_json = json.load(old_file)
+    except FileNotFoundError:
+        old_json = {}
 
-        try:
-            with open(account_path, "r", encoding="utf-8") as old_file:
-                old_json = json.load(old_file)
-        except FileNotFoundError:
-            old_json = {}
-        
-        new_json = fetch_account_data(session, account_id)
-        new_json["transactions"] = fetch_account_transactions(session, account_id, args.days)
+    merged_json = merge_json(old_json, new_json)
 
-        merged_json = merge_json(old_json, new_json)
-
-        with open(temp_path, "w", encoding="utf-8") as temp_file:
-            json.dump(merged_json, temp_file, indent=4, ensure_ascii=False)
-        
-        os.replace(temp_path, account_path)
+    temp_path = BASE_DIR / "data.json.temp"
+    with open(temp_path, "w", encoding="utf-8") as temp_file:
+        json.dump(merged_json, temp_file, indent=4, ensure_ascii=False)
+    
+    os.replace(temp_path, data_path)
 
         
 if __name__ == "__main__":
