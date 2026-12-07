@@ -62,7 +62,7 @@ def merge_json(old_json: dict, new_json: dict) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--days", type=int, default=90, help="how many days back to fetch (default = 90)")
+    parser.add_argument("--days", type=int, default=366, help="how many days back to fetch (default = 90)")
     args = parser.parse_args()
 
     load_dotenv(BASE_DIR / ".env")
